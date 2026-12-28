@@ -63,7 +63,6 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
         r_post.raise_for_status()
         text = r_post.text
 
-        
         res_soup = BeautifulSoup(text, "html.parser")
 
         target_row = None
@@ -94,7 +93,7 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
         if "לא נמצאו נתונים" in page_text or "לא נמצא" in page_text:
             return {"withholding": "לא נמצא אישור", "books": "לא נמצא"}
 
-        return {"withholding": "נבדק (מבנה שונה)", "books": page_text[:100]}
+        return {"withholding": f"נבדק (מבנה שונה, {len(res_soup.find_all('tr'))} שורות)", "books": page_text[150:400]}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
