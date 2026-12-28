@@ -64,36 +64,10 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
         text = r_post.text
 
         res_soup = BeautifulSoup(text, "html.parser")
-
-        target_row = None
-        for tr in res_soup.find_all("tr"):
-            cells = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
-            if len(cells) >= 2 and company_no in cells[0].replace("-", ""):
-                target_row = cells
-                break
-
-        if target_row:
-            row_text = " ".join(target_row)
-
-            if "לא קיים" in row_text or "לא נפתחו תיקים" in row_text:
-                return {"withholding": 'תיק מ"ה לא קיים', "books": 'תיק מ"ה לא קיים'}
-
-            if "תקנות" in row_text and len(target_row) < 10:
-                books_str = target_row[-1] if target_row[-1] else "אין אישור"
-                return {"withholding": 'עפ"י תקנות מ"ה*', "books": books_str}
-
-            books_str = target_row[-1] if target_row[-1] else "לא צוין"
-            withholding_validity = target_row[-2] if len(target_row) >= 6 else ""
-            services_status = target_row[4] if len(target_row) > 4 else ""
-            withholding_str = f"{services_status} ({withholding_validity})".strip() if withholding_validity else (services_status or "נמצא - ראה אתר")
-
-            return {"withholding": withholding_str, "books": books_str}
-
-        page_text = res_soup.get_text(" ", strip=True)
-        if "לא נמצאו נתונים" in page_text or "לא נמצא" in page_text:
-            return {"withholding": "לא נמצא אישור", "books": "לא נמצא"}
-
-        return {"withholding": f"נבדק (מבנה שונה, {len(res_soup.find_all('tr'))} שורות)", "books": page_text[150:400]}
+        return {
+            "withholding": f"URL: {r_post.url} | field: {field_key} | tr: {len(res_soup.find_all('tr'))}",
+            "books": f"inputs: {[i.get('name') for i in res_soup.find_all('input') if i.get('type') != 'hidden'][:10]}"
+        }
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
