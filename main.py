@@ -42,8 +42,10 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
                 payload[name] = inp.get("value", "")
 
         input_field = soup.find("input", {"type": "text"})
-        if not input_field or not input_field.get("name"):
-            return {"withholding": "לא זוהה שדה קלט", "books": "שגיאת מבנה"}
+       if not input_field or not input_field.get("name"):
+            title = soup.title.string.strip() if soup.title and soup.title.string else "ללא כותרת"
+            snippet = soup.get_text(" ", strip=True)[:120]
+            return {"withholding": title, "books": snippet}
 
         payload[input_field["name"]] = company_no
         submit_btn = soup.find("input", {"type": "submit"})
