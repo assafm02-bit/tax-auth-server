@@ -63,12 +63,7 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
         r_post.raise_for_status()
         text = r_post.text
 
-        if "אימות" in text or "captcha" in text.lower():
-            res_soup_chk = BeautifulSoup(text, "html.parser")
-            title = res_soup_chk.title.string.strip() if res_soup_chk.title and res_soup_chk.title.string else "ללא כותרת"
-            snippet = res_soup_chk.get_text(" ", strip=True)[:150]
-            return {"withholding": f"בדיקה: {title}", "books": snippet}
-
+        
         res_soup = BeautifulSoup(text, "html.parser")
 
         target_row = None
