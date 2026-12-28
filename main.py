@@ -24,7 +24,7 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
     if API_KEY and x_api_key != API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API Key")
 
-    company_no = req.companyNo.strip()
+    company_no = req.companyNo.strip().replace("-", "")
     if not company_no:
         raise HTTPException(status_code=400, detail="Missing companyNo")
 
@@ -34,7 +34,8 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
             "AppleWebKit/537.36 (KHTML, like Gecko) "
             "Chrome/120.0.0.0 Safari/537.36"
-        )
+        ),
+        "Referer": TAX_URL,
     }
 
     try:
@@ -48,43 +49,19 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
             if name:
                 payload[name] = inp.get("value", "")
 
-        input_field = None
-        for inp in soup.find_all("input"):
-            inp_type = (inp.get("type") or "text").lower()
-            inp_name = inp.get("name") or inp.get("id")
-            if inp_name and inp_type not in (
-                "hidden",
-                "submit",
-                "button",
-                "checkbox",
-                "radio",
-                "image",
-            ):
-                input_field = inp
-                break
+        # שדה מספר תיק / ח.פ. האמיתי
+        payload["ctl00$ContentUsersPage$txtMisTik"] = company_no
+        payload["ctl00$ContentUsersPage$txtMisTikMeshalem"] = ""
 
-        if not input_field:
-            inputs_info = [
-                f"{i.get('name')}:{i.get('type')}"
-                for i in soup.find_all("input")
-                if i.get("type") != "hidden"
-            ]
-            return {
-                "withholding": "אין שדות קלט",
-                "books": str(inputs_info)[:150],
-            }
-
-        field_key = input_field.get("name") or input_field.get("id")
-        payload[field_key] = company_no
-        submit_btn = soup.find("input", {"type": "submit"})
-        if submit_btn and submit_btn.get("name"):
-            payload[submit_btn["name"]] = submit_btn.get("value", "המשך")
+        # כפתור "המשך" האמיתי
+        btn_next = soup.find("input", {"name": "ctl00$ContentUsersPage$btnNext"})
+        payload["ctl00$ContentUsersPage$btnNext"] = (
+            btn_next.get("value", "המשך") if btn_next else "המשך"
+        )
 
         r_post = session.post(TAX_URL, data=payload, headers=headers, timeout=15)
         r_post.raise_for_status()
-        text = r_post.text
-
-        res_soup = BeautifulSoup(text, "html.parser")
+        res_soup = BeautifulSoup(r_post.text, "html.parser")
         rows = res_soup.find_all("tr")
 
         target_row = None
@@ -114,15 +91,13 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
             )
             return {"withholding": withholding_str, "books": books_str}
 
-        # אם לא נמצאה שורת טבלה - מחזיר אבחון מדויק של ה-URL, השדה והשדות שחזרו
-        inputs_after = [
-            i.get("name")
-            for i in res_soup.find_all("input")
-            if i.get("type") != "hidden"
-        ][:10]
+        page_text = res_soup.get_text(" ", strip=True)
+        if "לא נמצאו נתונים" in page_text or "לא נמצא" in page_text:
+            return {"withholding": "לא נמצא אישור", "books": "לא נמצא"}
+
         return {
-            "withholding": f"URL: {r_post.url} | field: {field_key} | tr: {len(rows)}",
-            "books": f"inputs: {inputs_after}",
+            "withholding": f"URL: {r_post.url} | tr: {len(rows)}",
+            "books": page_text[150:400],
         }
 
     except Exception as e:
