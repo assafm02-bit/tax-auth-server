@@ -68,7 +68,7 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
             res_soup_chk = BeautifulSoup(text, "html.parser")
             title = res_soup_chk.title.string.strip() if res_soup_chk.title and res_soup_chk.title.string else "ללא כותרת"
             snippet = res_soup_chk.get_text(" ", strip=True)[:150]
-            return {"withholding": f"בדיקה: {title}", "books": snippet}
+                return {"withholding": f"בדיקה: {title}", "books": snippet}
         res_soup = BeautifulSoup(text, "html.parser")
 
         # חילוץ הנתונים מהטבלה של רשות המסים (תומך בכל המצבים מהדוגמאות)
