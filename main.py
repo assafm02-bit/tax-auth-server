@@ -41,11 +41,18 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
             if name:
                 payload[name] = inp.get("value", "")
 
-        input_field = soup.find("input", {"type": "text"})
-        if not input_field or not input_field.get("name"):
-            title = soup.title.string.strip() if soup.title and soup.title.string else "ללא כותרת"
-            snippet = soup.get_text(" ", strip=True)[:120]
-            return {"withholding": title, "books": snippet}
+        # חיפוש שדה הקלט של הח.פ. בצורה גמישה
+        input_field = None
+        for inp in soup.find_all("input"):
+            inp_type = (inp.get("type") or "text").lower()
+            inp_name = inp.get("name") or inp.get("id")
+            if inp_name and inp_type not in ("hidden", "submit", "button", "checkbox", "radio", "image"):
+                input_field = inp
+                break
+
+        if not input_field:
+            inputs_info = [f"{i.get('name')}:{i.get('type')}" for i in soup.find_all("input") if i.get("type") != "hidden"]
+            return {"withholding": "אין שדות קלט", "books": str(inputs_info)[:150]}
 
         payload[input_field["name"]] = company_no
         submit_btn = soup.find("input", {"type": "submit"})
@@ -60,12 +67,40 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
             return {"withholding": "נדרש אימות/חסימה", "books": "נדרש אימות/חסימה"}
 
         res_soup = BeautifulSoup(text, "html.parser")
-        page_text = res_soup.get_text(" ", strip=True)
 
-        return {
-            "withholding": "נבדק (ראה סטטוס)" if "ניכוי" in page_text else "לא נמצא אישור",
-            "books": "נבדק" if "ניהול ספרים" in page_text else "לא נמצא"
-        }
+        # חילוץ הנתונים מהטבלה של רשות המסים (תומך בכל המצבים מהדוגמאות)
+        target_row = None
+        for tr in res_soup.find_all("tr"):
+            cells = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
+            if len(cells) >= 2 and company_no in cells[0].replace("-", ""):
+                target_row = cells
+                break
+
+        if target_row:
+            row_text = " ".join(target_row)
+
+            # מצב 1: לא נפתחו תיקים / תיק מ"ה לא קיים
+            if "לא קיים" in row_text or "לא נפתחו תיקים" in row_text:
+                return {"withholding": 'תיק מ"ה לא קיים', "books": 'תיק מ"ה לא קיים'}
+
+            # מצב 2: עפ"י תקנות מ"ה* (עם או בלי תוקף ניהול ספרים)
+            if "תקנות" in row_text and len(target_row) < 10:
+                books_str = target_row[-1] if target_row[-1] else "אין אישור"
+                return {"withholding": 'עפ"י תקנות מ"ה*', "books": books_str}
+
+            # מצב 3: אישור מלא (פטור מלא) או חלקי (אחוזים כגון 3%)
+            books_str = target_row[-1] if target_row[-1] else "לא צוין"
+            withholding_validity = target_row[-2] if len(target_row) >= 6 else ""
+            services_status = target_row[4] if len(target_row) > 4 else ""
+            withholding_str = f"{services_status} ({withholding_validity})".strip() if withholding_validity else (services_status or "נמצא - ראה אתר")
+
+            return {"withholding": withholding_str, "books": books_str}
+
+        page_text = res_soup.get_text(" ", strip=True)
+        if "לא נמצאו נתונים" in page_text or "לא נמצא" in page_text:
+            return {"withholding": "לא נמצא אישור", "books": "לא נמצא"}
+
+        return {"withholding": "נבדק (מבנה שונה)", "books": page_text[:100]}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
