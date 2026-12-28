@@ -54,7 +54,8 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
             inputs_info = [f"{i.get('name')}:{i.get('type')}" for i in soup.find_all("input") if i.get("type") != "hidden"]
             return {"withholding": "אין שדות קלט", "books": str(inputs_info)[:150]}
 
-        payload[input_field["name"]] = company_no
+        field_key = input_field.get("name") or input_field.get("id")
+        payload[field_key] = company_no
         submit_btn = soup.find("input", {"type": "submit"})
         if submit_btn and submit_btn.get("name"):
             payload[submit_btn["name"]] = submit_btn.get("value", "המשך")
