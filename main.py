@@ -41,7 +41,6 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
             if name:
                 payload[name] = inp.get("value", "")
 
-        # חיפוש שדה הקלט של הח.פ. בצורה גמישה
         input_field = None
         for inp in soup.find_all("input"):
             inp_type = (inp.get("type") or "text").lower()
@@ -64,14 +63,14 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
         r_post.raise_for_status()
         text = r_post.text
 
-       iif "אימות" in text or "captcha" in text.lower():
+        if "אימות" in text or "captcha" in text.lower():
             res_soup_chk = BeautifulSoup(text, "html.parser")
             title = res_soup_chk.title.string.strip() if res_soup_chk.title and res_soup_chk.title.string else "ללא כותרת"
             snippet = res_soup_chk.get_text(" ", strip=True)[:150]
             return {"withholding": f"בדיקה: {title}", "books": snippet}
+
         res_soup = BeautifulSoup(text, "html.parser")
 
-        # חילוץ הנתונים מהטבלה של רשות המסים (תומך בכל המצבים מהדוגמאות)
         target_row = None
         for tr in res_soup.find_all("tr"):
             cells = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
@@ -82,16 +81,13 @@ def check_tax_auth(req: CompanyRequest, x_api_key: str = Header(default="")):
         if target_row:
             row_text = " ".join(target_row)
 
-            # מצב 1: לא נפתחו תיקים / תיק מ"ה לא קיים
             if "לא קיים" in row_text or "לא נפתחו תיקים" in row_text:
                 return {"withholding": 'תיק מ"ה לא קיים', "books": 'תיק מ"ה לא קיים'}
 
-            # מצב 2: עפ"י תקנות מ"ה* (עם או בלי תוקף ניהול ספרים)
             if "תקנות" in row_text and len(target_row) < 10:
                 books_str = target_row[-1] if target_row[-1] else "אין אישור"
                 return {"withholding": 'עפ"י תקנות מ"ה*', "books": books_str}
 
-            # מצב 3: אישור מלא (פטור מלא) או חלקי (אחוזים כגון 3%)
             books_str = target_row[-1] if target_row[-1] else "לא צוין"
             withholding_validity = target_row[-2] if len(target_row) >= 6 else ""
             services_status = target_row[4] if len(target_row) > 4 else ""
